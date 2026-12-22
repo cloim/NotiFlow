@@ -329,6 +329,20 @@ export default function Settings() {
             </>
           )}
         </section>
+        {native && !remote && (
+          <section className="panel">
+            <h2 className="text-sm font-bold">PC 미러링</h2>
+            <button className="btn btn-secondary mt-4" type="button" onClick={() => {
+              try {
+                call("openMirrorSettings");
+              } catch (err) {
+                notify(err.message, "error");
+              }
+            }}>
+              PC 미러링 설정
+            </button>
+          </section>
+        )}
         {!remote && (
           <section className="panel">
             <h2 className="text-sm font-bold">다른 기기에서 접속하기</h2>
