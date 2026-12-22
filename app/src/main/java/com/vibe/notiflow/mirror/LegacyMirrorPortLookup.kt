@@ -18,7 +18,7 @@ import java.net.Socket
 
 /**
  * Android 12~13용 일회성 탐색. 실시간 갱신 콜백이 없어 요청마다 새로 탐색한다.
- * 해석된 주소가 요청한 Wi-Fi 주소와 같은 서비스만 후보로 삼고, 후보 포트마다 자기 주소로 TCP 연결해
+ * 해석된 주소가 요청한 Wi-Fi 주소를 가진 네트워크의 자기 주소(IPv4, IPv6)인 서비스만 후보로 삼고, 후보 포트마다 자기 주소로 TCP 연결해
  * 열려 있는 포트만 인정한다. 같은 요청 안에서 한 번 더 해석해 값이 같을 때만 돌려준다.
  * 무선 디버깅을 끈 직후 mDNS에 남은 오래된 항목은 TCP 연결이 실패해 걸러진다.
  */
@@ -29,13 +29,14 @@ internal class LegacyMirrorPortLookup(private val context: Context) : MirrorPort
     private val handler = Handler(Looper.getMainLooper())
 
     override suspend fun find(expected: Inet4Address): Int? = withContext(Dispatchers.Main.immediate) {
-        val onWifi = connectivity.allNetworks.any { network ->
+        // 요청한 주소를 가진 Wi-Fi 네트워크의 자기 주소 전체(IPv4, IPv6)를 모은다. 해석 결과의 주소 종류가 달라질 수 있다.
+        val own = connectivity.allNetworks.mapNotNull { network ->
             val capabilities = connectivity.getNetworkCapabilities(network)
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
+            val addresses = connectivity.getLinkProperties(network)?.linkAddresses?.map { it.address }
+            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
                 capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
-                connectivity.getLinkProperties(network)?.linkAddresses?.any { it.address == expected } == true
-        }
-        if (!onWifi) return@withContext null
+                addresses?.contains(expected) == true) addresses.toSet() else null
+        }.singleOrNull() ?: return@withContext null
 
         val candidates = linkedMapOf<String, Int>()
         val pending = ArrayDeque<NsdServiceInfo>()
@@ -58,7 +59,7 @@ internal class LegacyMirrorPortLookup(private val context: Context) : MirrorPort
                     handler.post {
                         resolving = false
                         if (!finished) {
-                            if (info.host == expected && info.port in 1..65535) {
+                            if (info.host in own && info.port in 1..65535) {
                                 candidates[info.serviceName] = info.port
                                 handler.removeCallbacks(settle)
                                 handler.postDelayed(settle, 350)
@@ -113,7 +114,7 @@ internal class LegacyMirrorPortLookup(private val context: Context) : MirrorPort
         }
         val (name, port) = reachable.entries.singleOrNull() ?: return@withContext null
         // 연결되는 서비스를 한 번 더 해석해 주소와 포트가 그대로인지 확인한다.
-        if (resolveAgain(name, expected) == port) port else null
+        if (resolveAgain(name, own) == port) port else null
     }
 
     private fun connectable(address: Inet4Address, port: Int): Boolean = try {
@@ -122,13 +123,13 @@ internal class LegacyMirrorPortLookup(private val context: Context) : MirrorPort
         false
     }
 
-    private suspend fun resolveAgain(name: String, expected: Inet4Address): Int? {
+    private suspend fun resolveAgain(name: String, own: Set<java.net.InetAddress>): Int? {
         val result = CompletableDeferred<Int?>()
         val service = NsdServiceInfo().apply { serviceName = name; serviceType = "_adb-tls-connect._tcp" }
         nsd.resolveService(service, object : NsdManager.ResolveListener {
             override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) { result.complete(null) }
             override fun onServiceResolved(info: NsdServiceInfo) {
-                result.complete(if (info.host == expected && info.port in 1..65535) info.port else null)
+                result.complete(if (info.host in own && info.port in 1..65535) info.port else null)
             }
         })
         return withTimeoutOrNull(1500) { result.await() }
