@@ -12,12 +12,12 @@ if (file("google-services.json").exists()) {
 val androidVersionName = (project.findProperty("androidVersionName") as String?)
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
-    ?: "2.2.0"
+    ?: "2.3.0"
 val androidVersionCode = (project.findProperty("androidVersionCode") as String?)
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
     ?.toInt()
-    ?: 32
+    ?: 33
 
 fun signingProperty(name: String): String? =
     (project.findProperty(name) as String?)?.trim()?.takeIf { it.isNotEmpty() }
