@@ -1,6 +1,6 @@
 # NotiFlow PC 미러링
 
-Android 휴대폰 여러 대를 Windows PC 한 대에서 각각 미러링합니다. 휴대폰과 PC를 Tailscale로 연결합니다. 두 기기가 다른 서브넷에 있어도 포트 조회는 Tailscale에서 수행합니다. 실제 미러링은 기존 고정 Wi-Fi IPv4와 이미 페어링된 ADB로 연결합니다. Tailscale 정책에서 등록할 PC에서 휴대폰으로 TCP 8187을 허용해 주세요.
+Android 12 이상 휴대폰 여러 대를 Windows PC 한 대에서 각각 미러링합니다. 휴대폰과 PC를 Tailscale로 연결합니다. Android 14 이상은 서비스 변화 콜백으로, Android 12~13은 요청마다 새로 탐색하는 방식으로 무선 디버깅 포트를 찾습니다. 두 기기가 다른 서브넷에 있어도 포트 조회는 Tailscale에서 수행합니다. 실제 미러링은 기존 고정 Wi-Fi IPv4와 이미 페어링된 ADB로 연결합니다. Tailscale 정책에서 등록할 PC에서 휴대폰으로 TCP 8187을 허용해 주세요.
 
 ## 처음 한 번 설정하기
 
