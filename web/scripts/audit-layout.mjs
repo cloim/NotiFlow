@@ -10,7 +10,7 @@ export function runLayoutAudit() {
   mkdirSync(output, { recursive: true });
   const script = path.join(
     os.homedir(),
-    ".agents/skills/balance/scripts/ui-audit.mjs",
+    ".agents/skills/balance-ui-ux-rules/scripts/ui-audit.mjs",
   );
   const args = [script, "--project", project, "--json"];
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE)
