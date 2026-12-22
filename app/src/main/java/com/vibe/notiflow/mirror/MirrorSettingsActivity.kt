@@ -110,13 +110,18 @@ class MirrorSettingsActivity : Activity() {
         forget.isEnabled = saved && !active
         show.isEnabled = saved
         toggle.isEnabled = active || supported && saved && vpn
-        toggle.text = if (active) "미러링 대기 중지" else "미러링 대기 시작"
-        status.text = when {
+        setTextIfChanged(toggle, if (active) "미러링 대기 중지" else "미러링 대기 시작")
+        setTextIfChanged(status, when {
             !supported -> "Android 12 이상이 필요해요"
             !vpn -> "휴대폰에서 Tailscale을 연결해 주세요"
             !saved -> "Windows PC를 먼저 등록해 주세요"
             else -> MirrorService.status
-        }
+        })
+    }
+
+    // 같은 글자를 매번 다시 쓰면 화면 읽기 도구에 변경 이벤트가 계속 쌓인다.
+    private fun setTextIfChanged(view: TextView, text: String) {
+        if (view.text.toString() != text) view.text = text
     }
 
     private fun displayPairing(config: MirrorConfig) {
