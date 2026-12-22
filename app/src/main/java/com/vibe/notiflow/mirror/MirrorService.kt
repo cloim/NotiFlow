@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.atomic.AtomicBoolean
 
-@RequiresApi(34)
+@RequiresApi(31)
 class MirrorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val querying = AtomicBoolean()
@@ -68,7 +68,7 @@ class MirrorService : Service() {
                 stopSelf()
                 return@launch
             }
-            val discovery = MirrorPortLookup(this@MirrorService)
+            val discovery = MirrorPortSource.create(this@MirrorService)
             val listener = MirrorHttpServer(host, PORT, config, {
                 scope.isActive && TailscaleAddress.find() == host
             }) { expected ->
