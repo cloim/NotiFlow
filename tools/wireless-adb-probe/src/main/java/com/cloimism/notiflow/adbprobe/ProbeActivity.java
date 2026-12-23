@@ -73,6 +73,10 @@ public final class ProbeActivity extends Activity {
         setContentView(status);
         show("Wi-Fi 연결 대기");
         monitoring = true;
+        if (android.os.Build.VERSION.SDK_INT < 34) {
+            legacy = new LegacyScanner(nsd);
+            legacyHandler.post(legacyTick);
+        }
         connectivity.registerNetworkCallback(new NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(),
@@ -82,12 +86,37 @@ public final class ProbeActivity extends Activity {
     @Override
     protected void onDestroy() {
         monitoring = false;
+        legacyHandler.removeCallbacksAndMessages(null);
         connectivity.unregisterNetworkCallback(wifi);
         stopDiscovery();
         super.onDestroy();
     }
 
+    private final Runnable legacyTick = new Runnable() {
+        @Override public void run() {
+            if (!monitoring) return;
+            Map.Entry<Network, Set<InetAddress>> link = wifiLinks.entrySet().stream().findFirst().orElse(null);
+            if (link == null) {
+                updatePort(null);
+                show("Wi-Fi 연결 대기");
+                legacyHandler.postDelayed(this, 3000);
+                return;
+            }
+            final long started = android.os.SystemClock.elapsedRealtime();
+            legacy.scan(link.getValue(), (port, reason) -> {
+                Log.i(TAG, "legacy_scan reason=" + reason + " elapsedMs="
+                        + (android.os.SystemClock.elapsedRealtime() - started)
+                        + " interactive=" + power.isInteractive() + " locked=" + keyguard.isDeviceLocked());
+                updatePort(port);
+                legacyHandler.postDelayed(this, 1500);
+            });
+        }
+    };
+    private final Handler legacyHandler = new Handler(Looper.getMainLooper());
+    private LegacyScanner legacy;
+
     private void updateDiscovery() {
+        if (android.os.Build.VERSION.SDK_INT < 34) return;
         Map.Entry<Network, Set<InetAddress>> link = wifiLinks.entrySet().stream().findFirst().orElse(null);
         if (link == null) {
             stopDiscovery();

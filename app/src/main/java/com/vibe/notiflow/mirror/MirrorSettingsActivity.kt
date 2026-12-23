@@ -3,7 +3,6 @@ package com.vibe.notiflow.mirror
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -64,7 +63,7 @@ class MirrorSettingsActivity : Activity() {
             content.addView(this)
         }
         pair = button("PC 등록 및 새 연결 코드 만들기") {
-            if (Build.VERSION.SDK_INT < 34 || MirrorService.active) return@button
+            if (!MirrorPortSource.supported || MirrorService.active) return@button
             val address = pc.text.toString().trim()
             if (MirrorConfig.validPc(address)) {
                 displayPairing(MirrorConfig.pair(store, address))
@@ -73,7 +72,7 @@ class MirrorSettingsActivity : Activity() {
         }
         show = button("연결 코드 보기") { MirrorConfig.load(store)?.let(::displayPairing) }
         forget = button("PC 등록 해제") {
-            if (Build.VERSION.SDK_INT >= 34 && !MirrorService.active) {
+            if (MirrorPortSource.supported && !MirrorService.active) {
                 MirrorConfig.remove(store)
                 pc.text.clear()
                 refreshStatus()
@@ -81,7 +80,7 @@ class MirrorSettingsActivity : Activity() {
         }
         status = label("")
         toggle = button("미러링 대기 시작") {
-            if (Build.VERSION.SDK_INT < 34) return@button
+            if (!MirrorPortSource.supported) return@button
             val intent = Intent(this, MirrorService::class.java)
             if (MirrorService.active) stopService(intent)
             else ContextCompat.startForegroundService(this, intent)
@@ -102,7 +101,7 @@ class MirrorSettingsActivity : Activity() {
     }
 
     private fun refreshStatus() {
-        val supported = Build.VERSION.SDK_INT >= 34
+        val supported = MirrorPortSource.supported
         val active = supported && MirrorService.active
         val saved = MirrorConfig.load(store) != null
         val vpn = TailscaleAddress.find() != null
@@ -111,14 +110,18 @@ class MirrorSettingsActivity : Activity() {
         forget.isEnabled = saved && !active
         show.isEnabled = saved
         toggle.isEnabled = active || supported && saved && vpn
-        toggle.text = if (active) "미러링 대기 중지" else "미러링 대기 시작"
-        status.text = when {
-            !supported -> "Android 14 이상이 필요해요"
+        setTextIfChanged(toggle, if (active) "미러링 대기 중지" else "미러링 대기 시작")
+        setTextIfChanged(status, when {
+            !supported -> "Android 12 이상이 필요해요"
             !vpn -> "휴대폰에서 Tailscale을 연결해 주세요"
             !saved -> "Windows PC를 먼저 등록해 주세요"
-            Build.VERSION.SDK_INT >= 34 -> MirrorService.status
-            else -> "Android 14 이상이 필요해요"
-        }
+            else -> MirrorService.status
+        })
+    }
+
+    // 같은 글자를 매번 다시 쓰면 화면 읽기 도구에 변경 이벤트가 계속 쌓인다.
+    private fun setTextIfChanged(view: TextView, text: String) {
+        if (view.text.toString() != text) view.text = text
     }
 
     private fun displayPairing(config: MirrorConfig) {

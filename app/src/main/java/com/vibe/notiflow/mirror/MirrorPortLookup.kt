@@ -17,13 +17,13 @@ import java.net.Inet4Address
 
 /** Starts a bounded DNS-SD request. No result is retained between PC requests. */
 @RequiresApi(34)
-internal class MirrorPortLookup(private val context: Context) {
+internal class MirrorPortLookup(private val context: Context) : MirrorPortSource {
     private val nsd = context.getSystemService(NsdManager::class.java)
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
 
     @Suppress("DEPRECATION")
-    suspend fun find(expected: Inet4Address): Int? = withContext(Dispatchers.Main.immediate) {
+    override suspend fun find(expected: Inet4Address): Int? = withContext(Dispatchers.Main.immediate) {
         val network = connectivity.allNetworks.singleOrNull { network ->
             val capabilities = connectivity.getNetworkCapabilities(network)
             capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&

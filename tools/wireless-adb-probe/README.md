@@ -1,6 +1,6 @@
 # NotiFlow 무선 ADB 포트 검증 앱
 
-Android 14 이상을 대상으로 하는 독립 디버그 앱입니다. 앱 ID는 `com.cloimism.notiflow.adbprobe`이고, NotiFlow의 Gradle 빌드와 별개입니다. 빌드에는 Android SDK 35와 프로젝트의 Gradle Wrapper를 사용합니다.
+Android 12 이상에서 동작하는 독립 디버그 앱입니다. 앱 ID는 `com.cloimism.notiflow.adbprobe`이고, NotiFlow의 Gradle 빌드와 별개입니다. 빌드에는 Android SDK 35와 프로젝트의 Gradle Wrapper를 사용합니다.
 
 저장소 루트에서 `ANDROID_HOME`을 설정한 다음 빌드합니다.
 
