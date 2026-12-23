@@ -23,6 +23,12 @@ Android 12 이상 휴대폰 여러 대를 Windows PC 한 대에서 각각 미러
 
 등록 정보는 `%LOCALAPPDATA%\NotiFlow\Mirror\devices\<id>.clixml`에 기기당 파일 하나로 저장합니다.
 
+## 알려진 제한
+
+- 휴대폰의 Wi-Fi가 끊겼다 다시 붙으면 Android가 무선 디버깅을 자동으로 끌 수 있습니다. Galaxy A90 5G(Android 12)에서 Wi-Fi를 껐다 켜자 `adb_wifi_enabled`가 0이 되고 TLS 포트가 모두 닫히는 것을 확인했습니다. 이때는 앱이 포트를 찾지 못해 PC가 수동 포트 입력을 표시합니다. 휴대폰에서 무선 디버깅을 다시 켜면 입력 없이 연결됩니다. 앱은 이 동작을 우회하지 않습니다. 확인한 범위는 A90(Android 12)이며, 다른 기종이나 Android 버전에서도 같은지는 확인하지 못했습니다.
+- 작업표시줄 고정은 Windows 11 정책 때문에 직접 해야 합니다.
+- 휴대폰에서 앱을 갱신하거나 재시작하면 미러링 대기가 꺼지므로 다시 시작해야 합니다.
+
 ## 기존 번들에 적용하기
 
 원본 `휴대폰 미러링.exe`와 기존 바로가기는 그대로 둡니다. 이 실행 파일은 같은 폴더의 `wireless-mirror.ps1`을 창 없이 실행하며, 기기를 지정하지 않으면 S24U로 동작합니다. 먼저 번들의 기존 스크립트를 백업하고 해시를 기록합니다. 그런 다음 이 폴더의 `wireless-mirror.ps1`, `notiflow-mirror-registry.ps1`, `notiflow-mirror-port.ps1`, `notiflow-mirror-launch.ps1`, `Setup-NotiFlowMirror.ps1`과 `launcher\NotiFlowMirror.cs`를 번들 폴더에 복사합니다. 스크립트는 Windows PowerShell 5.1에서 한글을 읽도록 UTF-8 BOM으로 복사합니다. `NotiFlowMirror.exe`는 기기를 등록할 때 `NotiFlowMirror.cs`로 자동 생성합니다(.NET Framework 4의 `csc.exe` 사용). 원복할 때는 백업한 스크립트를 되돌리고 새 파일을 지웁니다.
