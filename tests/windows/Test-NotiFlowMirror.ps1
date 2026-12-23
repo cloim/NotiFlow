@@ -86,15 +86,15 @@ try {
     # ---------------------------------------------------------------- 중복 실행 방지 뮤텍스
     Section '같은 기기 중복 실행 방지'
     $holder = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command',
-        ". '$source\notiflow-mirror-registry.ps1'; `$m = Enter-MirrorDeviceLock 'a90'; Start-Sleep 6; Exit-MirrorDeviceLock `$m"
+        ". '$source\notiflow-mirror-registry.ps1'; `$m = Enter-MirrorDeviceLock 'locktest-a'; Start-Sleep 6; Exit-MirrorDeviceLock `$m"
     Start-Sleep 2
-    $lockA = Enter-MirrorDeviceLock 'a90'
+    $lockA = Enter-MirrorDeviceLock 'locktest-a'
     Assert ($null -eq $lockA) '다른 프로세스가 쓰는 기기는 잠글 수 없다'
-    $lockB = Enter-MirrorDeviceLock 'tab-s9'
+    $lockB = Enter-MirrorDeviceLock 'locktest-b'
     Assert ($null -ne $lockB) '다른 기기는 동시에 잠글 수 있다'
     Exit-MirrorDeviceLock $lockB
     $holder.WaitForExit()
-    $lockA = Enter-MirrorDeviceLock 'a90'
+    $lockA = Enter-MirrorDeviceLock 'locktest-a'
     Assert ($null -ne $lockA) '실행이 끝나면 같은 기기를 다시 잠글 수 있다'
     Exit-MirrorDeviceLock $lockA
 

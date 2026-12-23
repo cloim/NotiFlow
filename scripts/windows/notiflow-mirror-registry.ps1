@@ -183,7 +183,13 @@ function Initialize-MirrorRegistry([string] $BundleDir) {
 function Enter-MirrorDeviceLock([string] $Id) {
     if (-not (Test-MirrorDeviceId $Id)) { throw '기기 ID가 올바르지 않습니다.' }
     $created = $false
-    $mutex = New-Object Threading.Mutex($true, "Local\NotiFlowMirror.$Id", [ref] $created)
+    # NOTIFLOW_MIRROR_HOME으로 저장소를 바꿔 쓰는 시험 환경은 실제 실행 중인 기기와 잠금 이름이 겹치지 않게 한다.
+    $scope = ''
+    if ($env:NOTIFLOW_MIRROR_HOME) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $scope = '.' + (([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes((Get-MirrorRoot).ToLowerInvariant()))) -replace '-', '').Substring(0, 12)) } finally { $sha.Dispose() }
+    }
+    $mutex = New-Object Threading.Mutex($true, "Local\NotiFlowMirror.$Id$scope", [ref] $created)
     if ($created) { return $mutex }
     $mutex.Dispose()
     return $null
