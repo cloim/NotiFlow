@@ -83,7 +83,7 @@ cd ..
 gradlew.bat testProdDebugUnitTest assembleProdDebug lintProdDebug
 ```
 
-`test:ui`는 포트 4186에 임시 서버를 열고 종료 후 닫습니다. 테스트는 브라우저 미리보기와 모의 네이티브 이벤트로 생성, 조회, 수정, 삭제, Google 로그인 상태 전환, 공유 안내와 업데이트 창을 검증합니다. 실제 OAuth 인증을 대체하지 않습니다.
+`test:ui`는 포트 4186에 임시 서버를 열고 종료 후 닫습니다. 테스트는 브라우저 미리보기와 모의 네이티브 이벤트로 생성, 조회, 수정, 삭제, Google 로그인 상태 전환, 공유 안내와 업데이트 창을 검증합니다. 실제 OAuth 인증을 대체하지 않습니다. 레이아웃 검사는 `ego-browser`와 `~/.agents/skills/balance-ui-ux-rules`의 검사 스크립트를 사용하므로 둘 다 설치되어 있어야 합니다.
 
 Android 단위 테스트에는 Robolectric의 실제 Intent와 리소스로 공유 전용 수신기 선택, 투명 테마, 콘텐츠 보관, 메인 화면 미실행과 로그인 실패 토스트를 확인하는 검사가 포함됩니다. 원격 HTTP 검사는 브라우저와 같이 `application/json`에 charset을 붙이지 않은 UTF-8 요청으로 한글 이름, 이모지와 조건 값의 생성과 수정을 확인합니다.
 
