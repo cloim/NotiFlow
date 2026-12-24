@@ -117,6 +117,40 @@ class ShareReceiverActivityTest {
         controller.pause().stop().destroy()
     }
 
+    /** Shares once, toggles the given rows, presses [button] and returns the checks the dialog opened with. */
+    private fun shareAndAnswer(rules: List<Rule>, toggle: List<Int>, button: Int): List<Boolean> {
+        ShareReceiverActivity.findRules = { rules }
+        ShadowAlertDialog.reset()
+        val (controller, activity) = share()
+        idleUntil { ShadowAlertDialog.getLatestAlertDialog() != null }
+        val dialog = ShadowAlertDialog.getLatestAlertDialog() as android.app.AlertDialog
+        shadowOf(Looper.getMainLooper()).idle()
+        val opened = rules.indices.map { dialog.listView.isItemChecked(it) }
+        toggle.forEach { dialog.listView.performItemClick(dialog.listView.getChildAt(it), it, it.toLong()) }
+        dialog.getButton(button).performClick()
+        idleUntil { activity.isFinishing }
+        controller.pause().stop().destroy()
+        return opened
+    }
+
+    @Test fun theLastChoiceIsRestoredOnTheNextShare() {
+        signIn()
+        val run = android.app.AlertDialog.BUTTON_POSITIVE
+        val cancel = android.app.AlertDialog.BUTTON_NEGATIVE
+        val push = shareRule(2, "A90으로 보내기")
+        val link = shareRule(1, "링크 저장")
+        val added = shareRule(3, "새 규칙")
+        assertEquals(listOf(true, true), shareAndAnswer(listOf(push, link), listOf(1), run))
+        // A cancelled dialog does not change what is remembered.
+        assertEquals(listOf(true, false), shareAndAnswer(listOf(push, link), listOf(0, 1), cancel))
+        // A rule shown for the first time starts checked.
+        assertEquals(listOf(true, false, true), shareAndAnswer(listOf(push, link, added), listOf(2), run))
+        // Only remembered-off rules match: start with everything checked instead of nothing to run.
+        assertEquals(listOf(true, true), shareAndAnswer(listOf(link, added), listOf(1), run))
+        // Running with a rule checked turns it back on; rules not shown keep their state.
+        assertEquals(listOf(true, true, false), shareAndAnswer(listOf(push, link, added), emptyList(), run))
+    }
+
     @Test fun signedInShareQueuesTheContentWithoutLaunchingTheAppScreen() {
         signIn()
         ShareReceiverActivity.findRules = { listOf(shareRule(1, "링크 저장")) }
