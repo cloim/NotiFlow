@@ -1,6 +1,6 @@
 # NotiFlow
 
-Android에서 공유 콘텐츠와 알림을 규칙에 따라 웹훅으로 연결합니다.
+Android에서 공유 콘텐츠와 알림을 규칙에 따라 웹훅이나 내 다른 기기로 연결합니다.
 
 - Google 계정 로그인
 - 앱 공유 수신: 텍스트, 링크, 이미지, PDF, 동영상, 오디오와 파일
@@ -8,12 +8,15 @@ Android에서 공유 콘텐츠와 알림을 규칙에 따라 웹훅으로 연결
 - 단일 공유와 여러 파일 공유, 콘텐츠 MIME 타입 조건
 - 제목, 본문, 정규식, AND/OR와 괄호 조건
 - 웹훅 POST, PUT, PATCH, 사용자 헤더와 JSON 템플릿
+- 내 다른 기기로 보내기: 같은 Google 계정으로 로그인한 NotiFlow 기기에 푸시 전송
+- 받은 알림: 다른 기기에서 받은 푸시를 검색, 삭제하고 기본으로 보관
 - 규칙 활성화, 수정, 삭제와 실행 기록
+- 규칙 JSON 내보내기와 가져오기
 - 아바타에서 설정과 로그아웃, 헤더 아이콘에서 알림 접근 상태 확인과 권한 화면 열기
 - 설정에서 Tailscale 원격 편집 서버 실행과 중지, PC에서 규칙 편집과 실행 기록 조회
 - 앱 시작 시 업데이트 확인, 변경 내용 안내와 브라우저 APK 다운로드
 
-파일은 최대 20개, 합계 10MB까지 지원합니다. 파일 이름, MIME 타입, 크기와 Base64 본문을 JSON으로 전송합니다. 규칙과 기록은 기기에 저장합니다. Google 로그인은 기기 이용을 확인하며 계정 간 클라우드 동기화는 제공하지 않습니다.
+파일은 최대 20개, 합계 10MB까지 지원합니다. 파일 이름, MIME 타입, 크기와 Base64 본문을 JSON으로 전송합니다. 규칙, 기록과 받은 알림은 기기에 저장합니다. 규칙은 클라우드로 동기화하지 않으며, 다른 기기로 옮길 때는 규칙 내보내기와 가져오기를 사용합니다.
 
 공유 전에 앱에서 로그인하고 규칙을 활성화합니다. 공유 메뉴에서 NotiFlow를 선택하면 투명한 전용 수신기가 파일 권한이 유효할 때 콘텐츠를 보관한 뒤 종료하고, 백그라운드 작업이 규칙을 실행합니다. 원래 앱에 머무르면서 실제 실행 결과만 시스템 토스트로 확인합니다. 여러 웹훅 중 일부가 실패하면 성공과 실패 건수를 함께 안내합니다. 일치하는 규칙이 없거나 로그인하지 않은 경우에도 실패 이유를 토스트로 표시합니다. 상세 결과는 앱 또는 원격 서버의 실행 기록에서 조회합니다.
 
@@ -43,9 +46,28 @@ PC에서 휴대폰 화면을 보고 조작하려면 별도 프로젝트인 슈�
 
 참고: [Tailscale 서버 접속](https://tailscale.com/docs/how-to/set-up-servers), [Tailscale Android 클라이언트 구현](https://github.com/tailscale/tailscale-android/blob/main/libtailscale/backend.go), [Android 전경 서비스 유형](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use)
 
+## 내 다른 기기로 보내기
+
+규칙의 실행 동작에서 `내 다른 기기로`를 고르면 일치한 알림이나 공유의 제목, 본문과 알림이 온 앱 이름을 같은 Google 계정의 다른 NotiFlow 기기로 보냅니다. 받을 기기를 고르지 않으면 나중에 로그인한 기기를 포함해 다른 모든 기기에 보냅니다. 공유한 파일은 보내지 않고 파일 이름만 알립니다.
+
+받은 푸시는 `받은 알림` 화면과 시스템 알림으로 표시합니다. 받은 알림 보관은 기본으로 켜져 있고 기기당 최대 500건, 30일까지 보관합니다. 설정에서 끄면 새 푸시는 시스템 알림으로만 표시합니다. 입력 유형 `다른 기기 푸시`로 받은 푸시에도 규칙을 만들 수 있으며, 받은 푸시를 다시 다른 기기로 보내는 규칙은 만들 수 없습니다. 설정의 `내 기기`에서 이 기기 이름을 바꾸고 다른 기기를 목록에서 뺄 수 있습니다. 로그아웃하면 이 기기의 등록을 해제합니다.
+
+기기 사이의 전달은 `relay/`의 Cloudflare Worker가 맡습니다. Worker는 Firebase ID 토큰으로 계정을 확인하고, D1에 기기 이름과 FCM 토큰만 저장한 뒤 FCM HTTP v1로 데이터 메시지를 보냅니다. 알림 내용은 저장하지 않습니다. 계정당 기기 20대, 시간당 300건까지 보냅니다. 기본 주소는 `app/build.gradle.kts`에 있고 `-PnotiflowRelayUrl=https://...`로 바꿀 수 있습니다.
+
+중계 서버를 새로 배포할 때는 `relay`에서 아래 순서를 따릅니다.
+
+1. `npm ci`를 실행하고 `cf auth`로 Cloudflare에 로그인합니다.
+2. `cf d1 create --name notiflow-relay`로 데이터베이스를 만들고 ID를 `cloudflare.config.ts`에 넣거나 `NOTIFLOW_RELAY_D1_ID`로 지정합니다. `cf d1 migrations apply <ID> --dir migrations`로 스키마를 적용합니다.
+3. Firebase 콘솔의 `프로젝트 설정 > 서비스 계정`에서 새 비공개 키를 만듭니다. `node scripts/deploy.mjs --service-account <키.json>`으로 배포하면 키를 Worker 시크릿으로 올리고 임시 파일을 지웁니다. 업로드 후 내려받은 키 파일은 삭제합니다. 키 없이 처음 배포할 때만 `--without-key`를 사용하며, 이때 기기 등록은 동작하고 푸시 전송은 키를 올릴 때까지 거부합니다.
+4. 이후 코드만 바꿀 때는 `node scripts/deploy.mjs`로 배포합니다. 기존 시크릿은 유지됩니다. `npm test`와 `npm run check`로 검증합니다.
+
+## 규칙 내보내기와 가져오기
+
+설정의 `규칙 내보내기`에서 규칙을 골라 `notiflow-rules-YYYYMMDD-HHmmss.json` 파일로 저장합니다. 웹훅 인증 토큰은 기본으로 제외하며, `웹훅 인증 토큰 포함`을 고르면 파일에 평문으로 들어갑니다. `규칙 가져오기`는 파일의 모든 규칙을 먼저 검사하고, 하나라도 잘못되면 아무것도 저장하지 않습니다. 가져온 규칙은 기존 규칙을 바꾸지 않고 새 규칙으로 추가합니다. 파일은 1MB, 규칙 200개까지 지원하며 원격 편집에서는 240KB까지 가져올 수 있습니다.
+
 ## 검증과 APK 빌드
 
-규칙, 공유 수신 또는 화면을 변경한 뒤 아래 순서로 검증합니다. Windows의 긴 명령은 `~/.agents/scripts/maintenance/run_job.py`에 제출하고 최종 종료 상태를 확인합니다.
+규칙, 공유 수신 또는 화면을 변경한 뒤 아래 순서로 검증합니다. Windows의 긴 명령은 `~/.agents/skills/balance/scripts/run_job.py`에 제출하고 최종 종료 상태를 확인합니다.
 
 Windows에서는 `uv run python scripts/verify-template-regex.py`도 실행합니다. 실제 Kotlin 템플릿 정규식을 Windows ICU로 컴파일하고 변수 매칭을 검사합니다. JVM과 Android ICU의 중괄호 해석 차이로 발생한 저장 오류를 재현하고, 수정된 패턴의 호환성을 확인하는 검사입니다. 앱 데이터나 외부 서버에 접근하지 않습니다.
 
@@ -63,7 +85,7 @@ gradlew.bat testProdDebugUnitTest assembleProdDebug lintProdDebug
 
 Android 단위 테스트에는 Robolectric의 실제 Intent와 리소스로 공유 전용 수신기 선택, 투명 테마, 콘텐츠 보관, 메인 화면 미실행과 로그인 실패 토스트를 확인하는 검사가 포함됩니다. 원격 HTTP 검사는 브라우저와 같이 `application/json`에 charset을 붙이지 않은 UTF-8 요청으로 한글 이름, 이모지와 조건 값의 생성과 수정을 확인합니다.
 
-로컬 balance 스킬이 있으면 UI 테스트의 레이아웃 검사도 실행됩니다. 검사는 `~/.agents/skills/balance/scripts/ui-audit.mjs`를 호출하고 1440px, 390px와 325px 화면을 측정합니다. 단독 실행은 임시 서버가 실행 중일 때 `npm run test:layout`을 사용합니다. `PLAYWRIGHT_CHROMIUM_EXECUTABLE`로 검사 브라우저를 지정할 수 있습니다. balance 스킬이 없는 환경은 `npx playwright test --grep-invert "balance layout"`로 화면 시나리오만 실행합니다.
+로컬 balance 스킬이 있으면 UI 테스트의 레이아웃 검사도 실행됩니다. 검사는 `~/.agents/skills/balance-ui-ux-rules/scripts/ui-audit.mjs`를 호출하고 1440px, 390px와 325px 화면을 측정합니다. 단독 실행은 임시 서버가 실행 중일 때 `npm run test:layout`을 사용합니다. `PLAYWRIGHT_CHROMIUM_EXECUTABLE`로 검사 브라우저를 지정할 수 있습니다. balance 스킬이 없는 환경은 `npx playwright test --grep-invert "balance layout"`로 화면 시나리오만 실행합니다.
 
 화면 이미지, 검사 결과와 HTML 보고서는 Git에서 제외한 `docs/validation/`에 저장됩니다. 테스트와 빌드의 종료 코드 0이 자동 검증 통과 기준입니다. 오류가 있으면 해당 로그를 확인하고 수정한 뒤 다시 실행합니다. 실제 Google 계정 선택과 외부 앱의 URI 권한은 Android 기기에서 확인합니다.
 
@@ -85,7 +107,7 @@ GitHub Actions 대신 로컬에서 빌드, 서명 검증, APK 보관과 릴리�
 
 본문 템플릿을 비우면 전체 이벤트를 전송합니다. 변수는 JSON 값으로 치환하므로 추가 따옴표를 붙이지 않습니다.
 
-공유한 링크를 URL 수집 API에 보내려면 `링크` 콘텐츠 타입과 `{"url": {{url}}}` 본문을 사용합니다. `{{source}}`는 공유 URL이 아니라 입력 유형(`share` 또는 `notification`)입니다. `{{text}}`는 공유 본문 전체이며 `{{url}}`은 본문의 독립된 줄에 있는 첫 HTTP(S) 주소입니다. 링크가 없거나 파일 공유와 알림 이벤트인 경우 `{{url}}`은 `null`입니다.
+공유한 링크를 URL 수집 API에 보내려면 `링크` 콘텐츠 타입과 `{"url": {{url}}}` 본문을 사용합니다. `{{source}}`는 공유 URL이 아니라 입력 유형(`share`, `notification` 또는 `push`)입니다. `{{text}}`는 공유 본문 전체이며 `{{url}}`은 본문의 독립된 줄에 있는 첫 HTTP(S) 주소입니다. 링크가 없거나 파일 공유와 알림 이벤트인 경우 `{{url}}`은 `null`입니다.
 
 `텍스트`는 `text/plain`, `링크`는 `text/uri-list`로 구분합니다. 브라우저가 URL을 `text/plain`으로 공유해도 URL 단독 또는 제목 다음 줄에 HTTP(S) 주소가 있으면 링크로 인식합니다. 직접 입력한 `text/*` 조건은 기존처럼 두 타입을 모두 포함합니다.
 
@@ -99,4 +121,4 @@ GitHub Actions 대신 로컬에서 빌드, 서명 검증, APK 보관과 릴리�
 }
 ```
 
-추가 변수는 `{{packageName}}`, `{{postedAt}}`와 `{{extras}}`입니다. HTTP 실패는 실행 기록에 남기며 네트워크 오류와 서버 오류는 백그라운드에서 재시도합니다. 공유 입력은 로그인 후 실행합니다. 로그아웃하면 새 알림 처리와 웹훅 재시도를 멈춥니다.
+추가 변수는 `{{packageName}}`, `{{postedAt}}`와 `{{extras}}`입니다. HTTP 실패는 실행 기록에 남기며 네트워크 오류와 서버 오류는 백그라운드에서 재시도합니다. 공유 입력은 로그인 후 실행합니다. 로그아웃하면 새 알림 처리와 웹훅 재시도를 멈춥니다. 다른 기기로 보내기도 네트워크 오류와 중계 서버 오류를 같은 방식으로 재시도합니다.
