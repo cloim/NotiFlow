@@ -28,7 +28,7 @@ Node.js 22.12 이상, JDK 17 이상, Android SDK 35가 필요합니다. 기존 R
 
 ## Tailscale 원격 편집
 
-PC에서 무선 ADB와 scrcpy를 사용한다면 [PC 미러링 설정](scripts/windows/README.md)에서 연결 방법을 확인할 수 있습니다.
+PC에서 휴대폰 화면을 보고 조작하려면 별도 프로젝트인 슈웅(Shuung)을 사용합니다. NotiFlow의 PC 미러링은 슈웅으로 옮기면서 제거했습니다.
 
 1. Android와 접속할 PC에 Tailscale을 설치하고 같은 tailnet에 연결합니다. 기기 간 접근 정책에서 휴대폰의 TCP 8186 포트를 허용합니다.
 2. Android 앱에서 Google 로그인 후 아바타 메뉴의 `설정`을 엽니다. 원하는 접속 코드를 입력하고 저장할 수 있습니다. `Tailscale 열기`로 VPN 연결을 켜고 앱으로 돌아와 `서버 실행`을 누릅니다.
