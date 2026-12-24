@@ -266,12 +266,6 @@ class MainActivity : ComponentActivity() {
             JSONObject()
         }
         @JavascriptInterface fun isNotificationListenerEnabled(): Boolean = notificationAccessEnabled()
-        @JavascriptInterface fun openMirrorSettings(): String = response {
-            runOnUiThread {
-                startActivity(Intent(this@MainActivity, com.vibe.notiflow.mirror.MirrorSettingsActivity::class.java))
-            }
-            JSONObject()
-        }
         @JavascriptInterface fun openNotificationListenerSettings() {
             runOnUiThread { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         }
