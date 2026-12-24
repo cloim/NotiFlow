@@ -1,5 +1,6 @@
 package com.vibe.notiflow.remote
 
+import com.vibe.notiflow.push.RelayException
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONArray
 import org.json.JSONObject
@@ -61,6 +62,8 @@ class RemoteHttpServer(
                 json(Response.Status.BAD_REQUEST, "요청 형식을 확인해 주세요")
             } catch (error: IllegalArgumentException) {
                 json(Response.Status.BAD_REQUEST, error.message ?: "규칙 내용을 확인해 주세요")
+            } catch (error: RelayException) {
+                json(Response.Status.BAD_REQUEST, error.message ?: "푸시 중계 서버에 연결하지 못했어요")
             } catch (_: Exception) {
                 json(Response.Status.INTERNAL_ERROR, "처리하지 못했어요. 연결과 규칙을 확인하고 다시 시도해 주세요")
             }
@@ -100,6 +103,8 @@ class RemoteHttpServer(
 
     companion object {
         private const val MAX_BODY = 262144L
-        private val METHODS = setOf("getAuthState", "listRules", "createRule", "updateRule", "setRuleEnabled", "deleteRule", "listLogs")
+        private val METHODS = setOf("getAuthState", "listRules", "createRule", "updateRule", "setRuleEnabled", "deleteRule", "listLogs",
+            "exportRules", "importRules", "listReceived", "deleteReceived", "clearReceived", "setInboxEnabled",
+            "getPushState", "listDevices", "renameDevice", "removeDevice", "registerDevice")
     }
 }

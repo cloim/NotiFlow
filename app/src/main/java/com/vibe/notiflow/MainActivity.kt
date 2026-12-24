@@ -40,6 +40,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.vibe.notiflow.di.ServiceLocator
+import com.vibe.notiflow.push.PushRegistration
 import com.vibe.notiflow.share.ShareInbox
 import com.vibe.notiflow.update.GitHubReleaseUpdate
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -62,6 +64,47 @@ class MainActivity : ComponentActivity() {
     private var authError: String? = null
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val ruleManagement by lazy { RuleManagement(ServiceLocator.ruleRepository) }
+    private var pendingSave: String? = null
+    private var filePicking = false
+    private val saveDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val content = pendingSave
+        pendingSave = null
+        if (uri == null || content == null) {
+            emit("notiflowFileSaved", JSONObject().put("cancelled", true))
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    checkNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(content.toByteArray()) }
+                }
+            }
+            emit("notiflowFileSaved", if (result.isSuccess) JSONObject().put("saved", true)
+                else JSONObject().put("error", "파일을 저장하지 못했어요. 다른 위치를 선택해 주세요"))
+        }
+    }
+    private val openDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        filePicking = false
+        if (uri == null) {
+            emit("notiflowFileOpened", JSONObject().put("cancelled", true))
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    checkNotNull(contentResolver.openInputStream(uri)).use { input ->
+                        val bytes = input.readNBytesCompat(RuleManagement.MAX_IMPORT_CHARS + 1)
+                        require(bytes.size <= RuleManagement.MAX_IMPORT_CHARS) { "규칙 파일은 1MB까지 가져올 수 있어요" }
+                        bytes.toString(Charsets.UTF_8)
+                    }
+                }
+            }
+            emit("notiflowFileOpened", result.fold(
+                { JSONObject().put("text", it) },
+                { JSONObject().put("error", (it as? IllegalArgumentException)?.message ?: "파일을 읽지 못했어요") }
+            ))
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -103,14 +146,33 @@ class MainActivity : ComponentActivity() {
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
         setBars(false)
-        webView.loadUrl("https://appassets.androidplatform.net/assets/web/index.html" +
-            if (intent.getBooleanExtra("openSettings", false)) "#/settings" else "")
+        webView.loadUrl("https://appassets.androidplatform.net/assets/web/index.html" + startHash(intent))
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 webView.evaluateJavascript("window.dispatchEvent(new Event('notiflowBack'))", null)
             }
         })
-        auth.currentUser?.let { inbox.enqueuePending(it.uid) }
+        auth.currentUser?.let {
+            inbox.enqueuePending(it.uid)
+            PushRegistration.schedule(this)
+            askNotificationPermissionOnce()
+        }
+    }
+
+    private fun startHash(intent: Intent?): String = when {
+        intent?.getBooleanExtra("openSettings", false) == true -> "#/settings"
+        intent?.getBooleanExtra("openInbox", false) == true -> "#/inbox"
+        else -> ""
+    }
+
+    /** Pushes from other devices need the notification permission on Android 13 and later. */
+    private fun askNotificationPermissionOnce() {
+        if (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this,
+                Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences("notiflow.push", MODE_PRIVATE)
+        if (prefs.getBoolean("askedNotificationPermission", false)) return
+        prefs.edit().putBoolean("askedNotificationPermission", true).apply()
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     override fun onResume() {
@@ -125,9 +187,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra("openSettings", false)) {
-            webView.evaluateJavascript("window.location.hash = '/settings'", null)
-        }
+        val hash = startHash(intent)
+        if (hash.isNotEmpty()) webView.evaluateJavascript("window.location.hash = '${hash.removePrefix("#")}'", null)
     }
 
     private fun setBars(light: Boolean) {
@@ -170,7 +231,11 @@ class MainActivity : ComponentActivity() {
                     credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
                 val google = GoogleIdTokenCredential.createFrom(credential.data)
                 auth.signInWithCredential(GoogleAuthProvider.getCredential(google.idToken, null)).await()
-                auth.currentUser?.let { inbox.enqueuePending(it.uid) }
+                auth.currentUser?.let {
+                    inbox.enqueuePending(it.uid)
+                    PushRegistration.schedule(this@MainActivity)
+                    askNotificationPermissionOnce()
+                }
             } catch (_: GetCredentialCancellationException) {
                 // Choosing later returns to the same login screen.
             } catch (error: Exception) {
@@ -210,6 +275,8 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 lifecycleScope.launch {
                     stopService(Intent(this@MainActivity, RemoteServerService::class.java))
+                    // Leave the relay's device list while the ID token still works; never block sign-out.
+                    withTimeoutOrNull(5_000) { PushRegistration.unregister() }
                     auth.signOut()
                     runCatching { credentials.clearCredentialState(ClearCredentialStateRequest()) }
                     emit("notiflowAuthChanged", authState())
@@ -224,6 +291,41 @@ class MainActivity : ComponentActivity() {
             ruleResponse("setRuleEnabled", JSONArray().put(id).put(enabled))
         @JavascriptInterface fun deleteRule(id: Long): String = ruleResponse("deleteRule", JSONArray().put(id))
         @JavascriptInterface fun listLogs(limit: Int): String = ruleResponse("listLogs", JSONArray().put(limit))
+        /** Rule, inbox and device requests shared with the remote editor. */
+        @JavascriptInterface fun rpc(method: String, argsJson: String): String {
+            if (method !in RPC_METHODS) return response { throw IllegalArgumentException("지원하지 않는 요청입니다") }
+            return ruleResponse(method, runCatching { JSONArray(argsJson) }.getOrDefault(JSONArray()))
+        }
+        @JavascriptInterface fun saveTextFile(fileName: String, content: String): String = response {
+            signedIn()
+            check(pendingSave == null) { "파일 저장 창이 이미 열려 있어요" }
+            require(content.length <= RuleManagement.MAX_IMPORT_CHARS) { "파일이 너무 커요" }
+            val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80).ifBlank { "notiflow-rules.json" }
+            pendingSave = content
+            runOnUiThread {
+                try {
+                    saveDocument.launch(safeName)
+                } catch (_: Exception) {
+                    pendingSave = null
+                    emit("notiflowFileSaved", JSONObject().put("error", "파일을 저장할 앱을 찾지 못했어요"))
+                }
+            }
+            JSONObject()
+        }
+        @JavascriptInterface fun openTextFile(): String = response {
+            signedIn()
+            check(!filePicking) { "파일 선택 창이 이미 열려 있어요" }
+            filePicking = true
+            runOnUiThread {
+                try {
+                    openDocument.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                } catch (_: Exception) {
+                    filePicking = false
+                    emit("notiflowFileOpened", JSONObject().put("error", "파일을 고를 앱을 찾지 못했어요"))
+                }
+            }
+            JSONObject()
+        }
         @JavascriptInterface fun getServerState(): String = response { serverState() }
         @JavascriptInterface fun saveServerAccessCode(value: String): String = response {
             signedIn()
@@ -310,9 +412,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private companion object {
+        val RPC_METHODS = setOf("exportRules", "importRules", "listReceived", "deleteReceived", "clearReceived",
+            "setInboxEnabled", "getPushState", "listDevices", "renameDevice", "removeDevice", "registerDevice")
+    }
+
     override fun onDestroy() {
         webView.removeJavascriptInterface("NotiFlowNative")
         webView.destroy()
         super.onDestroy()
     }
+}
+
+private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (out.size() < limit) {
+        val read = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+        if (read < 0) break
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
 }

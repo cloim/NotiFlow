@@ -108,7 +108,7 @@ class RuleEngine(
                 val result = handler.execute(event, action.config)
                 if (result.success) succeeded++ else failed++
                 repository.insertLog(ExecutionLog(ruleId = rule.id, matched = true, result = if (result.success) "SUCCESS" else "FAILED", message = result.message, executedAt = now, eventPackage = event.packageName, eventTitle = event.title))
-                if (!result.success && result.retryable && action.type == "webhook.post") {
+                if (!result.success && result.retryable && action.type in RETRYABLE_ACTIONS) {
                     retryScheduler.scheduleWebhookRetry(rule.id, action, event)
                 }
             }
@@ -121,5 +121,9 @@ class RuleEngine(
                 eventPackage = "share", eventTitle = event.title))
         }
         ProcessingSummary(succeeded, failed)
+    }
+
+    private companion object {
+        val RETRYABLE_ACTIONS = setOf("webhook.post", "notiflow.push")
     }
 }

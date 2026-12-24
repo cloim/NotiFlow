@@ -83,7 +83,7 @@ class RuleTransferTest {
     @Test
     fun exportRules_rejectsMissingSelectedRuleIds() {
         assertEquals(
-            "ruleIds must not be empty",
+            "내보낼 규칙을 선택해 주세요",
             assertThrows(IllegalArgumentException::class.java) {
                 RuleTransfer.exportRules(
                     rules = listOf(rule(id = 1)),
@@ -96,7 +96,7 @@ class RuleTransferTest {
         )
 
         assertEquals(
-            "selected rules not found: 2, 3",
+            "선택한 규칙 일부를 찾지 못했어요. 목록을 새로고침해 주세요",
             assertThrows(IllegalArgumentException::class.java) {
                 RuleTransfer.exportRules(
                     rules = listOf(rule(id = 1)),
@@ -133,7 +133,7 @@ class RuleTransferTest {
     @Test
     fun importRuleInputs_rejectsUnsupportedSchemaAndEmptyRules() {
         assertEquals(
-            "unsupported rule export schema: 2",
+            "지원하지 않는 규칙 파일 버전이에요 (2)",
             assertThrows(IllegalArgumentException::class.java) {
                 RuleTransfer.importRuleInputs(
                     JSONObject().put("schemaVersion", 2).put("app", "NotiFlow").put("rules", emptyList<Any>())
@@ -142,13 +142,51 @@ class RuleTransferTest {
         )
 
         assertEquals(
-            "rules must not be empty",
+            "가져올 규칙이 없어요",
             assertThrows(IllegalArgumentException::class.java) {
                 RuleTransfer.importRuleInputs(
                     JSONObject().put("schemaVersion", 1).put("app", "NotiFlow").put("rules", emptyList<Any>())
                 )
             }.message
         )
+    }
+
+    @Test
+    fun exportRules_keepsSourceAndPushTargetsWithoutLeakingSourceAsCondition() {
+        val pushRule = rule(id = 5).copy(
+            filters = listOf(
+                FilterSpec("source.equals", buildJsonObject { put("value", "share") }),
+                FilterSpec("text.contains", buildJsonObject { put("value", "주문") })
+            ),
+            conditionExpression = null,
+            actions = listOf(ActionSpec("notiflow.push", buildJsonObject {
+                put("targets", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive("tablet-0001"))))
+            }))
+        )
+        val exported = RuleTransfer.exportRules(listOf(pushRule), setOf(5), false, { null }, { 1L })
+            .getJSONArray("rules").getJSONObject(0)
+
+        assertEquals("share", exported.getString("source"))
+        assertEquals("push", exported.getString("actionType"))
+        assertEquals("tablet-0001", exported.getJSONObject("push").getJSONArray("targets").getString(0))
+        assertFalse(exported.has("webhook"))
+        val rows = exported.getJSONObject("conditionExpression").getJSONArray("rows")
+        assertEquals(1, rows.length())
+        assertEquals("text.contains", rows.getJSONObject(0).getString("type"))
+    }
+
+    @Test
+    fun importRuleInputs_rejectsOtherFilesAndTooManyRules() {
+        assertEquals(
+            "NotiFlow에서 내보낸 규칙 파일을 선택해 주세요",
+            assertThrows(IllegalArgumentException::class.java) {
+                RuleTransfer.importRuleInputs(JSONObject().put("schemaVersion", 1).put("app", "Other"))
+            }.message
+        )
+        val many = org.json.JSONArray().apply { repeat(RuleTransfer.MAX_RULES + 1) { put(JSONObject()) } }
+        assertThrows(IllegalArgumentException::class.java) {
+            RuleTransfer.importRuleInputs(JSONObject().put("schemaVersion", 1).put("app", "NotiFlow").put("rules", many))
+        }
     }
 
     private fun rule(id: Long, packageName: String = "com.test"): Rule {

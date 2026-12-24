@@ -74,5 +74,21 @@ interface ReceivedNotificationDao {
     ): List<ReceivedNotificationEntity>
 
     @Insert
-    suspend fun insert(entity: ReceivedNotificationEntity)
+    suspend fun insert(entity: ReceivedNotificationEntity): Long
+
+    /** Keeps the newest [keep] rows received at or after [cutoff]. */
+    @Query(
+        """
+        DELETE FROM received_notifications
+        WHERE receivedAt < :cutoff
+           OR id NOT IN (SELECT id FROM received_notifications ORDER BY receivedAt DESC, id DESC LIMIT :keep)
+        """
+    )
+    suspend fun prune(cutoff: Long, keep: Int)
+
+    @Query("DELETE FROM received_notifications WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM received_notifications")
+    suspend fun deleteAll()
 }

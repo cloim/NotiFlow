@@ -60,6 +60,12 @@ class RuleRepository(
     suspend fun saveReceivedNotification(notification: ReceivedNotification) =
         requireNotNull(receivedNotificationDao) { "received notification DAO is not configured" }
             .insert(notification.toEntity())
+    suspend fun pruneReceivedNotifications(cutoff: Long, keep: Int) =
+        requireNotNull(receivedNotificationDao) { "received notification DAO is not configured" }.prune(cutoff, keep)
+    suspend fun deleteReceivedNotification(id: Long) =
+        requireNotNull(receivedNotificationDao) { "received notification DAO is not configured" }.deleteById(id)
+    suspend fun clearReceivedNotifications() =
+        requireNotNull(receivedNotificationDao) { "received notification DAO is not configured" }.deleteAll()
 }
 
 private fun RuleEntity.toDomain(): Rule {

@@ -2,6 +2,7 @@ package com.vibe.notiflow
 
 import com.vibe.notiflow.di.ServiceLocator
 import com.vibe.notiflow.domain.engine.ConditionExpressionEvaluator
+import com.vibe.notiflow.domain.action.PushAction
 import com.vibe.notiflow.domain.model.*
 import java.net.URI
 import java.util.Locale
@@ -159,15 +160,21 @@ class RuleInputFactory {
         }?.toMap().orEmpty()
     }
 
-    fun build(input: JSONObject, existing: Rule?): Rule {
+    private fun pushAction(input: JSONObject, existing: Rule?): ActionSpec {
+        val existingTargets = existing?.actions?.firstOrNull { it.type == PushAction.TYPE }
+            ?.config?.get("targets")?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+        val array = input.optJSONObject("push")?.optJSONArray("targets")
+        val targets = if (array == null) existingTargets else (0 until array.length()).map { array.optString(it).trim() }
+        require(targets.size <= 20) { "받을 기기는 20대까지 고를 수 있어요" }
+        require(targets.all { Regex("[A-Za-z0-9_-]{8,64}").matches(it) }) { "받을 기기를 다시 선택해 주세요" }
+        return ActionSpec(PushAction.TYPE, buildJsonObject {
+            put("targets", JsonArray(targets.distinct().map { JsonPrimitive(it) }))
+        })
+    }
+
+    private fun webhookAction(input: JSONObject, existing: Rule?, source: String): ActionSpec {
         val existingConfig = existingWebhookConfig(existing)
         val webhook = input.optJSONObject("webhook")
-
-        val source = input.optString("source").ifBlank {
-            existing?.filters?.firstOrNull { it.type == "source.equals" }?.config?.get("value")?.jsonPrimitive?.contentOrNull ?: "notification"
-        }
-        require(source in setOf("notification", "share")) { "입력 유형을 선택해 주세요" }
-        val packageName = if (source == "share") "" else input.optString("packageName").trim()
 
         val webhookUrl = (webhook?.optString("url") ?: input.optString("webhookUrl")).trim()
             .ifBlank { existingConfig?.get("url")?.jsonPrimitive?.contentOrNull.orEmpty() }
@@ -202,27 +209,6 @@ class RuleInputFactory {
             existingConfig?.get("payloadTemplate")?.jsonPrimitive?.contentOrNull.orEmpty()
         }
 
-        val filterOperator = when {
-            input.has("conditionOperator") -> normalizeFilterOperator(input.optString("conditionOperator"))
-            existing != null -> existing.filterOperator
-            else -> FilterOperator.AND
-        }
-
-        val inputExpression = if (input.has("conditionExpression")) {
-            normalizeConditionExpression(input.optJSONObject("conditionExpression"))
-        } else {
-            null
-        }
-        val inputConditions = normalizeConditions(input.optJSONArray("conditions"))
-        val conditionExpression = when {
-            input.has("conditionExpression") -> inputExpression
-            input.has("conditions") -> if (inputConditions.isEmpty()) null else legacyExpression(inputConditions, filterOperator)
-            else -> existing?.conditionExpression
-        }
-        val conditions = conditionExpression?.let(::conditionsFromExpression).orEmpty()
-
-        require(source == "share" || conditions.none { it.first == "mime.matches" }) { "콘텐츠 타입 조건은 공유 규칙에서 사용할 수 있어요" }
-
         com.vibe.notiflow.domain.action.WebhookPayload.build(payloadTemplate, NotificationEvent("preview", "예시", "예시", postedAt = 1, source = source))
         headers.forEach { (key, value) ->
             require(Regex("[!#$%&' *+.^_`|~0-9A-Za-z-]+".replace(" ", "")).matches(key) && !value.contains('\r') && !value.contains('\n')) { "요청 헤더 형식을 확인해 주세요" }
@@ -254,6 +240,46 @@ class RuleInputFactory {
             }
             tokenRef?.let { put("tokenRef", it) }
         }
+        return ActionSpec("webhook.post", actionConfig)
+    }
+
+    fun build(input: JSONObject, existing: Rule?): Rule {
+        val source = input.optString("source").ifBlank {
+            existing?.filters?.firstOrNull { it.type == "source.equals" }?.config?.get("value")?.jsonPrimitive?.contentOrNull ?: "notification"
+        }
+        require(source in setOf("notification", "share", "push")) { "입력 유형을 선택해 주세요" }
+        val packageName = if (source == "share") "" else input.optString("packageName").trim()
+
+        val actionType = input.optString("actionType").trim().ifBlank {
+            if (existing?.actions?.any { it.type == PushAction.TYPE } == true) "push" else "webhook"
+        }
+        require(actionType in setOf("webhook", "push")) { "실행할 동작을 선택해 주세요" }
+        require(source != "push" || actionType != "push") {
+            "다른 기기에서 받은 푸시는 다시 보낼 수 없어요. 웹훅을 선택해 주세요"
+        }
+        val filterOperator = when {
+            input.has("conditionOperator") -> normalizeFilterOperator(input.optString("conditionOperator"))
+            existing != null -> existing.filterOperator
+            else -> FilterOperator.AND
+        }
+
+        val inputExpression = if (input.has("conditionExpression")) {
+            normalizeConditionExpression(input.optJSONObject("conditionExpression"))
+        } else {
+            null
+        }
+        val inputConditions = normalizeConditions(input.optJSONArray("conditions"))
+        val conditionExpression = when {
+            input.has("conditionExpression") -> inputExpression
+            input.has("conditions") -> if (inputConditions.isEmpty()) null else legacyExpression(inputConditions, filterOperator)
+            else -> existing?.conditionExpression
+        }
+        val conditions = conditionExpression?.let(::conditionsFromExpression).orEmpty()
+
+        require(source == "share" || conditions.none { it.first == "mime.matches" }) { "콘텐츠 타입 조건은 공유 규칙에서 사용할 수 있어요" }
+
+        // Store a new webhook token only after every other field is valid.
+        val action = if (actionType == "push") pushAction(input, existing) else webhookAction(input, existing, source)
 
         val filters = buildList {
             add(FilterSpec(type = "source.equals", config = jsonValue(source)))
@@ -283,7 +309,7 @@ class RuleInputFactory {
             filters = filters,
             filterOperator = filterOperator,
             conditionExpression = conditionExpression,
-            actions = listOf(ActionSpec("webhook.post", actionConfig))
+            actions = listOf(action)
         )
     }
 

@@ -44,6 +44,10 @@ android {
         versionCode = androidVersionCode
         versionName = androidVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Push relay (relay/ Cloudflare Worker). Override with -PnotiflowRelayUrl=https://...
+        val relayUrl = (project.findProperty("notiflowRelayUrl") as String?)?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: "https://notiflow-relay.cloimism.workers.dev"
+        buildConfigField("String", "RELAY_URL", "\"$relayUrl\"")
     }
 
     signingConfigs {
@@ -137,6 +141,7 @@ dependencies {
     // Firebase Cloud Messaging
     implementation(platform("com.google.firebase:firebase-bom:34.7.0"))
     implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-messaging")
 
     // Google Sign-In with Credential Manager
     implementation("androidx.credentials:credentials:1.3.0")
