@@ -13,6 +13,7 @@ import {
 import { call, useFlow } from "./store.jsx";
 import { HeaderTooltip } from "./HeaderActions.jsx";
 import { Field } from "./components.jsx";
+import { BackupPanel, DevicesPanel, InboxPanel } from "./SettingsPanels.jsx";
 
 function ConnectionField({ label, value, notify }) {
   async function copy(event) {
@@ -329,6 +330,9 @@ export default function Settings() {
             </>
           )}
         </section>
+        <DevicesPanel />
+        <InboxPanel />
+        <BackupPanel />
         {!remote && (
           <section className="panel">
             <h2 className="text-sm font-bold">다른 기기에서 접속하기</h2>

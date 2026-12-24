@@ -176,7 +176,10 @@ export function FlowProvider({ children }) {
         id: payload.id || Date.now(),
         targetPackages: payload.packageName ? [payload.packageName] : [],
         filters: [],
-        actions: [{ type: "webhook.post", config: payload.webhook }],
+        actions:
+          payload.actionType === "push"
+            ? [{ type: "notiflow.push", config: payload.push }]
+            : [{ type: "webhook.post", config: payload.webhook }],
       };
       persistPreview(
         payload.id

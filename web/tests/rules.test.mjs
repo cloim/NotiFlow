@@ -62,3 +62,26 @@ test("shared link payload accepts both source and explicit URL variables", () =>
     assert.equal(toPayload(form).webhook.method, "POST");
   }
 });
+test("push rules skip webhook validation and cannot forward received pushes", () => {
+  const form = {
+    ...ruleForm(),
+    name: "다른 기기로",
+    source: "notification",
+    actionType: "push",
+    url: "",
+    targets: ["tablet-0001"],
+  };
+  assert.deepEqual(validateForm(form), {});
+  const payload = toPayload(form);
+  assert.equal(payload.actionType, "push");
+  assert.deepEqual(payload.push, { targets: ["tablet-0001"] });
+  assert.equal(payload.webhook, undefined);
+  assert.ok(validateForm({ ...form, source: "push" }).actionType);
+  const edited = ruleForm({
+    ...payload,
+    id: 4,
+    actions: [{ type: "notiflow.push", config: payload.push }],
+  });
+  assert.equal(edited.actionType, "push");
+  assert.deepEqual(edited.targets, ["tablet-0001"]);
+});

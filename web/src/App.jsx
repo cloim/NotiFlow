@@ -12,6 +12,7 @@ import {
 import {
   Workflow,
   History,
+  Inbox as InboxIcon,
   Share2,
   SlidersHorizontal,
   Webhook,
@@ -29,6 +30,7 @@ import { Modal, GoogleMark } from "./components.jsx";
 import { RuleList, RuleDetail, Logs } from "./RuleScreens.jsx";
 import RuleEditor from "./RuleEditor.jsx";
 import Settings from "./Settings.jsx";
+import Inbox from "./Inbox.jsx";
 import RemoteLogin from "./RemoteLogin.jsx";
 import HeaderActions, { HeaderTooltip } from "./HeaderActions.jsx";
 import * as Tooltip from "@radix-ui/react-tooltip";
@@ -36,6 +38,7 @@ import * as Tooltip from "@radix-ui/react-tooltip";
 const nav = [
   ["/rules", "규칙", Workflow],
   ["/logs", "실행 기록", History],
+  ["/inbox", "받은 알림", InboxIcon],
 ];
 function Brand() {
   return (
@@ -162,9 +165,11 @@ function Shell() {
       ? "규칙 상세"
       : section === "logs"
         ? "실행 기록"
-        : section === "settings"
-          ? "설정"
-          : "내 규칙";
+        : section === "inbox"
+          ? "받은 알림"
+          : section === "settings"
+            ? "설정"
+            : "내 규칙";
   useEffect(() => {
     const back = () => {
       if (location.pathname !== "/rules") navigate("/rules");
@@ -272,6 +277,7 @@ function Shell() {
             <Route path="/rules/:id/edit" element={<RuleEditor />} />
             <Route path="/rules/:id" element={<RuleDetail />} />
             <Route path="/logs" element={<Logs />} />
+            <Route path="/inbox" element={<Inbox />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="/rules" replace />} />
           </Routes>

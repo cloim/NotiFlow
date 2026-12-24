@@ -5,6 +5,8 @@ import {
   History,
   Share2,
   Bell,
+  Smartphone,
+  Send,
   ArrowUpRight,
   ChevronRight,
   Pause,
@@ -19,9 +21,27 @@ import {
 } from "lucide-react";
 import { useFlow } from "./store.jsx";
 import { Modal, Empty, Skeleton, SectionHead } from "./components.jsx";
-import { webhookOf, conditionTypes } from "./rules.js";
+import {
+  webhookOf,
+  pushOf,
+  actionTypeOf,
+  conditionTypes,
+  sourceLabels,
+} from "./rules.js";
 const sourceLabel = (source) =>
-  source === "share" ? "앱에서 공유" : "알림 수신";
+  sourceLabels[source] || sourceLabels.notification;
+const SourceIcon = ({ source, size }) =>
+  source === "share" ? (
+    <Share2 size={size} />
+  ) : source === "push" ? (
+    <Smartphone size={size} />
+  ) : (
+    <Bell size={size} />
+  );
+const targetsLabel = (rule) => {
+  const count = pushOf(rule)?.targets?.length || 0;
+  return count ? `선택한 기기 ${count}대` : "내 다른 모든 기기";
+};
 const time = (ts) =>
   new Intl.DateTimeFormat("ko-KR", {
     month: "short",
@@ -74,11 +94,7 @@ export function RuleList() {
                 <div
                   className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${rule.enabled ? "bg-accent text-primary" : "bg-canvas text-muted"}`}
                 >
-                  {rule.source === "share" ? (
-                    <Share2 size={21} />
-                  ) : (
-                    <Bell size={21} />
-                  )}
+                  <SourceIcon source={rule.source} size={21} />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="mb-1 flex flex-wrap items-center gap-2">
@@ -117,13 +133,24 @@ export function RuleList() {
                 </button>
               </div>
               <div className="mt-4 flex min-w-0 items-center gap-2 border-t border-line pt-4">
-                <ArrowUpRight size={16} className="shrink-0 text-primary" />
-                <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-bold text-primary">
-                  {webhookOf(rule).method || "POST"}
-                </span>
-                <span className="truncate font-mono text-xs text-muted">
-                  {webhookOf(rule).url}
-                </span>
+                {actionTypeOf(rule) === "push" ? (
+                  <>
+                    <Send size={16} className="shrink-0 text-primary" />
+                    <span className="truncate text-xs text-muted">
+                      {targetsLabel(rule)}로 보내기
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowUpRight size={16} className="shrink-0 text-primary" />
+                    <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-bold text-primary">
+                      {webhookOf(rule).method || "POST"}
+                    </span>
+                    <span className="truncate font-mono text-xs text-muted">
+                      {webhookOf(rule).url}
+                    </span>
+                  </>
+                )}
                 <Link
                   className="ml-auto shrink-0 text-muted hover:text-primary"
                   to={`/rules/${rule.id}`}
@@ -245,24 +272,35 @@ export function RuleDetail() {
         <section className="panel">
           <SectionHead
             number="02"
-            title="웹훅 전송"
+            title={
+              actionTypeOf(rule) === "push" ? "다른 기기로 보내기" : "웹훅 전송"
+            }
             text={`실행 우선순위 ${rule.priority}`}
           />
-          <span className="badge bg-accent text-primary">
-            {webhook.method || "POST"}
-          </span>
-          <p className="mt-3 break-all font-mono text-sm leading-7">
-            {webhook.url}
-          </p>
-          <p className="mt-4 text-xs leading-6 text-muted">
-            {webhook.payloadTemplate
-              ? "사용자 지정 JSON 본문"
-              : "기본 JSON 본문으로 전체 콘텐츠 전송"}
-          </p>
-          {webhook.payloadTemplate && (
-            <pre className="mt-3 overflow-x-auto rounded-xl bg-canvas p-4 text-xs leading-6">
-              {webhook.payloadTemplate}
-            </pre>
+          {actionTypeOf(rule) === "push" ? (
+            <p className="flex items-center gap-2 text-sm leading-7">
+              <Send size={17} className="shrink-0 text-primary" />
+              {targetsLabel(rule)}로 제목과 본문을 보내요
+            </p>
+          ) : (
+            <>
+              <span className="badge bg-accent text-primary">
+                {webhook.method || "POST"}
+              </span>
+              <p className="mt-3 break-all font-mono text-sm leading-7">
+                {webhook.url}
+              </p>
+              <p className="mt-4 text-xs leading-6 text-muted">
+                {webhook.payloadTemplate
+                  ? "사용자 지정 JSON 본문"
+                  : "기본 JSON 본문으로 전체 콘텐츠 전송"}
+              </p>
+              {webhook.payloadTemplate && (
+                <pre className="mt-3 overflow-x-auto rounded-xl bg-canvas p-4 text-xs leading-6">
+                  {webhook.payloadTemplate}
+                </pre>
+              )}
+            </>
           )}
           <Link
             className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-primary"
@@ -394,7 +432,7 @@ export function Logs() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <strong className="text-sm">
                           {success
-                            ? "웹훅 실행 성공"
+                            ? "실행 성공"
                             : failed
                               ? "전송 실패"
                               : "조건 불일치"}

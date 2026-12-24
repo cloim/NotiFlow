@@ -55,6 +55,21 @@ for (const width of [1440, 390, 325]) {
           state = { status: "stopped", tailscaleConnected: true };
           return ok({});
         },
+        rpc: (method) =>
+          method === "getPushState" || method === "listDevices"
+            ? ok({
+                configured: true,
+                deviceId: "phone-0001",
+                deviceName: "검증 휴대폰",
+                registered: true,
+                lastSyncAt: 1000,
+                lastError: "",
+                inboxEnabled: true,
+                devices: [
+                  { id: "phone-0001", name: "검증 휴대폰", current: true },
+                ],
+              })
+            : JSON.stringify({ ok: false, error: "지원하지 않는 요청입니다" }),
         openTailscale: () => {
           state.tailscaleConnected = true;
           window.dispatchEvent(new Event("focus"));
@@ -226,6 +241,20 @@ async function remoteServer(page) {
       );
     else if (method === "deleteRule")
       rules = rules.filter((r) => r.id !== args[0]);
+    else if (method === "getPushState" || method === "listDevices")
+      data = {
+        configured: true,
+        deviceId: "phone-0001",
+        deviceName: "원격 휴대폰",
+        registered: true,
+        lastSyncAt: 1000,
+        lastError: "",
+        inboxEnabled: true,
+        devices: [
+          { id: "phone-0001", name: "원격 휴대폰", current: true },
+          { id: "tablet-0001", name: "거실 태블릿", updatedAt: 1000 },
+        ],
+      };
     else throw new Error(`Unexpected remote call: ${method}`);
     await route.fulfill({ json: { ok: true, data } });
   });

@@ -48,11 +48,29 @@ export async function connectRemote(code) {
   return auth;
 }
 
+// Requests the Android bridge serves through one generic entry point.
+const rpcMethods = new Set([
+  "exportRules",
+  "importRules",
+  "listReceived",
+  "deleteReceived",
+  "clearReceived",
+  "setInboxEnabled",
+  "getPushState",
+  "listDevices",
+  "renameDevice",
+  "removeDevice",
+  "registerDevice",
+]);
+
 export function call(name, ...args) {
   if (remote) return requestRemote(name, args);
   const bridge = window.NotiFlowNative;
-  if (!bridge?.[name]) throw new Error("Android 앱에서 사용할 수 있어요");
-  const raw = bridge[name](...args);
+  let raw;
+  if (bridge?.[name]) raw = bridge[name](...args);
+  else if (bridge?.rpc && rpcMethods.has(name))
+    raw = bridge.rpc(name, JSON.stringify(args));
+  else throw new Error("Android 앱에서 사용할 수 있어요");
   if (raw == null || typeof raw === "boolean") return raw;
   const result = JSON.parse(raw);
   if (result.ok === false)

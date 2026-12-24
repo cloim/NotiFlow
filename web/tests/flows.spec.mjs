@@ -282,7 +282,7 @@ for (const width of [1440, 390, 325]) {
         .getByRole("navigation", { name: "주 메뉴" })
         .last()
         .getByRole("link"),
-    ).toHaveCount(2);
+    ).toHaveCount(3);
     await page.goto("/#/logs");
     await expect(
       page.getByRole("heading", { name: "실행 기록", exact: true }),
