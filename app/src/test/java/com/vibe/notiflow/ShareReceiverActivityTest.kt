@@ -25,7 +25,14 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowToast
+import org.robolectric.android.controller.ActivityController
+import com.vibe.notiflow.domain.model.ActionSpec
+import com.vibe.notiflow.domain.model.FilterSpec
+import com.vibe.notiflow.domain.model.Rule
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -42,24 +49,80 @@ class ShareReceiverActivityTest {
         every { work.enqueueUniqueWork(any(), any(), any<androidx.work.OneTimeWorkRequest>()) } returns mockk<Operation>()
     }
 
-    @After fun cleanup() { unmockkAll() }
+    private val defaultFindRules = ShareReceiverActivity.findRules
 
-    @Test fun signedInShareQueuesTheContentWithoutLaunchingTheAppScreen() {
+    @After fun cleanup() {
+        ShareReceiverActivity.findRules = defaultFindRules
+        unmockkAll()
+    }
+
+    private fun signIn() {
         val user = mockk<FirebaseUser>()
         every { user.uid } returns "share-test-user"
         every { auth.currentUser } returns user
+    }
+
+    private fun shareRule(id: Long, name: String) = Rule(id, name, true, 100, emptyList(),
+        listOf(FilterSpec("source.equals", buildJsonObject { put("value", "share") })),
+        actions = listOf(ActionSpec("webhook.post", buildJsonObject {})))
+
+    private fun share(): Pair<ActivityController<ShareReceiverActivity>, ShareReceiverActivity> {
         val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, "https://example.com/shared-page")
         val controller = Robolectric.buildActivity(ShareReceiverActivity::class.java, intent).setup()
-        val activity = controller.get()
-        runBlocking {
-            withTimeout(10000) {
-                while (!activity.isFinishing) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    delay(10)
-                }
+        return controller to controller.get()
+    }
+
+    private fun idleUntil(condition: () -> Boolean) = runBlocking {
+        withTimeout(10000) {
+            while (!condition()) {
+                shadowOf(Looper.getMainLooper()).idle()
+                delay(10)
             }
         }
+    }
+
+    private fun inboxFiles(activity: ShareReceiverActivity) =
+        File(activity.filesDir, "share-inbox").listFiles().orEmpty().map { it.name }
+
+    @Test fun twoMatchingRulesAskWhichToRunAndOnlyTheChosenOnesAreQueued() {
+        signIn()
+        ShareReceiverActivity.findRules = { listOf(shareRule(2, "A90으로 보내기"), shareRule(1, "링크 저장")) }
+        val requests = mutableListOf<androidx.work.OneTimeWorkRequest>()
+        every { work.enqueueUniqueWork(any(), any(), capture(requests)) } returns mockk<Operation>()
+        val (controller, activity) = share()
+        idleUntil { ShadowAlertDialog.getLatestAlertDialog() != null }
+        val dialog = ShadowAlertDialog.getLatestAlertDialog() as android.app.AlertDialog
+        assertTrue(dialog.isShowing)
+        verify(exactly = 0) { work.enqueueUniqueWork(any(), any(), any<androidx.work.OneTimeWorkRequest>()) }
+        dialog.listView.performItemClick(dialog.listView.getChildAt(1), 1, 1)
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        idleUntil { activity.isFinishing }
+        assertEquals(listOf(2L), requests.single().workSpec.input.getLongArray("ruleIds")?.toList())
+        assertFalse(inboxFiles(activity).any { it.endsWith(".choosing") })
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun cancellingTheChoiceDropsTheShare() {
+        signIn()
+        ShareReceiverActivity.findRules = { listOf(shareRule(2, "A90으로 보내기"), shareRule(1, "링크 저장")) }
+        val (controller, activity) = share()
+        idleUntil { ShadowAlertDialog.getLatestAlertDialog() != null }
+        val dialog = ShadowAlertDialog.getLatestAlertDialog() as android.app.AlertDialog
+        dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
+        idleUntil { activity.isFinishing }
+        assertEquals("공유를 취소했어요", ShadowToast.getTextOfLatestToast())
+        verify(exactly = 0) { work.enqueueUniqueWork(any(), any(), any<androidx.work.OneTimeWorkRequest>()) }
+        assertTrue(inboxFiles(activity).isEmpty())
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun signedInShareQueuesTheContentWithoutLaunchingTheAppScreen() {
+        signIn()
+        ShareReceiverActivity.findRules = { listOf(shareRule(1, "링크 저장")) }
+        val (controller, activity) = share()
+        idleUntil { activity.isFinishing }
+        assertNull(ShadowAlertDialog.getLatestAlertDialog()) // One matching rule runs without asking.
         val transparent = TypedValue()
         assertTrue(activity.theme.resolveAttribute(android.R.attr.windowIsTranslucent, transparent, true))
         assertTrue(transparent.data != 0)

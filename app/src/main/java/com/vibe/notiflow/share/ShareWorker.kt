@@ -30,7 +30,8 @@ class ShareWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         }
         return try {
             val event = Json.decodeFromString<NotificationEvent>(file.readText())
-            val summary = ServiceLocator.ruleEngine.process(event)
+            val chosen = inputData.getLongArray("ruleIds")?.toSet()
+            val summary = ServiceLocator.ruleEngine.process(event, chosen)
             file.delete()
             owner.delete()
             if (!summary.duplicate) withContext(Dispatchers.Main) {

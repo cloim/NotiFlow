@@ -74,22 +74,54 @@ class ShareInbox(private val context: Context) {
         val event = received.copy(mimeType = SharedContent.mimeType(received))
         val temporary = File(directory, "${event.eventId}.tmp")
         temporary.writeText(Json.encodeToString(event))
+        // Held until the receiver decides which rules run; see release() and discard().
+        File(directory, "${event.eventId}.choosing").writeText(System.currentTimeMillis().toString())
         check(temporary.renameTo(File(directory, "${event.eventId}.json"))) { "공유 콘텐츠를 다시 보내 주세요" }
         return event
+    }
+
+    /** Runs the held share [event]: only [ruleIds] when given, every matching rule otherwise. */
+    @Synchronized
+    fun release(event: NotificationEvent, ownerUid: String, ruleIds: Set<Long>? = null) {
+        val file = File(directory, "${event.eventId}.json")
+        File(directory, "${event.eventId}.choosing").delete()
+        if (file.exists()) enqueue(file, ownerUid, ruleIds)
+    }
+
+    /** Drops the held share [event] without running any rule. */
+    @Synchronized
+    fun discard(event: NotificationEvent) {
+        listOf("json", "owner", "choosing").forEach { File(directory, "${event.eventId}.$it").delete() }
     }
 
     @Synchronized
     fun enqueuePending(ownerUid: String) {
         directory.listFiles()?.filter { it.extension == "json" }?.forEach { file ->
-            val owner = File(directory, "${file.nameWithoutExtension}.owner")
-            if (owner.exists() && owner.readText() != ownerUid) return@forEach
-            if (!owner.exists()) owner.writeText(ownerUid)
-            val work = OneTimeWorkRequestBuilder<ShareWorker>()
-                .setInputData(workDataOf("eventFile" to file.name, "ownerUid" to ownerUid))
-                .build()
-            WorkManager.getInstance(context).enqueueUniqueWork("share-${file.name}", ExistingWorkPolicy.KEEP, work)
+            val choosing = File(directory, "${file.nameWithoutExtension}.choosing")
+            if (choosing.exists()) {
+                // A receiver closed before the person chose: the share was abandoned.
+                val since = choosing.readText().toLongOrNull() ?: 0L
+                if (System.currentTimeMillis() - since > ABANDONED_AFTER_MS) {
+                    listOf("json", "owner", "choosing").forEach { File(directory, "${file.nameWithoutExtension}.$it").delete() }
+                }
+                return@forEach
+            }
+            enqueue(file, ownerUid, null)
         }
     }
 
-    companion object { const val MAX_BYTES = 10 * 1024 * 1024 }
+    private fun enqueue(file: File, ownerUid: String, ruleIds: Set<Long>?) {
+        val owner = File(directory, "${file.nameWithoutExtension}.owner")
+        if (owner.exists() && owner.readText() != ownerUid) return
+        if (!owner.exists()) owner.writeText(ownerUid)
+        val data = workDataOf("eventFile" to file.name, "ownerUid" to ownerUid,
+            "ruleIds" to ruleIds?.toLongArray())
+        val work = OneTimeWorkRequestBuilder<ShareWorker>().setInputData(data).build()
+        WorkManager.getInstance(context).enqueueUniqueWork("share-${file.name}", ExistingWorkPolicy.KEEP, work)
+    }
+
+    companion object {
+        const val MAX_BYTES = 10 * 1024 * 1024
+        private const val ABANDONED_AFTER_MS = 10 * 60 * 1000L
+    }
 }
